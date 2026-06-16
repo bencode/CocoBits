@@ -7,7 +7,9 @@ const initial: TranslateState = { status: 'idle', total: 0, done: 0 }
 
 const statusText = (s: TranslateState) => {
   if (s.status === 'translating') return `Translating… ${s.done}/${s.total}`
-  if (s.status === 'done') return `Done — ${s.done} blocks`
+  if (s.status === 'done') {
+    return s.done < s.total ? `Translated ${s.done}/${s.total} — scroll for more` : `Translated ${s.done} blocks`
+  }
   if (s.status === 'error') return `Error: ${s.error ?? ''}`
   return 'Idle'
 }

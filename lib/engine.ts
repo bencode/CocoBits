@@ -1,62 +1,95 @@
-import { chunk, mapLimit, uniqueTexts } from './batch'
+import { uniqueTexts } from './batch'
+import { createBatchQueue } from './batch-queue'
 import { extractBlocks } from './dom/extract'
 import { renderTranslation, revertAll } from './dom/render'
-import { orderByViewport } from './dom/visible'
+import { watchVisibility } from './dom/visible'
 import { requestTranslate } from './messaging'
 import type { TranslatableBlock, TranslateState } from './types'
 
 const BATCH_SIZE = 12 // segments per API request
 const CONCURRENCY = 3 // max concurrent requests
+const FLUSH_DELAY = 150 // ms to coalesce blocks entering the viewport in bursts
 
 const idle = (): TranslateState => ({ status: 'idle', total: 0, done: 0 })
 
-// Page translation engine: holds state, exposes translate / revert / query.
+type Session = { stop: () => void }
+
+// Render every discovered block whose translation has arrived; return the count.
+const renderReady = (
+  blocks: TranslatableBlock[],
+  map: Map<string, string>,
+  rendered: Set<string>,
+): number => {
+  for (const b of blocks) {
+    if (rendered.has(b.id)) continue
+    const t = map.get(b.text)
+    if (t === undefined) continue
+    renderTranslation(b, t)
+    rendered.add(b.id)
+  }
+  return rendered.size
+}
+
+// Lazy page-translation engine: blocks are translated only as they scroll into
+// view. Holds state and at most one active session.
 export const createEngine = () => {
   let state = idle()
-  let running = false
+  let session: Session | null = null
 
-  // After a batch arrives, render every block that now has a translation and
-  // is not yet rendered (in viewport-priority order).
-  const flush = (
-    blocks: TranslatableBlock[],
-    map: Map<string, string>,
-    rendered: Set<string>,
-  ) => {
-    for (const b of blocks) {
-      if (rendered.has(b.id)) continue
-      const t = map.get(b.text)
-      if (t === undefined) continue
-      renderTranslation(b, t)
-      rendered.add(b.id)
-    }
-    state = { ...state, done: rendered.size }
-  }
-
-  const translate = async () => {
-    if (running) return state
-    running = true
-    const blocks = orderByViewport(extractBlocks())
-    state = { status: 'translating', total: blocks.length, done: 0 }
+  const start = (blocks: TranslatableBlock[]): Session => {
     const map = new Map<string, string>()
     const rendered = new Set<string>()
-    try {
-      await mapLimit(chunk(uniqueTexts(blocks), BATCH_SIZE), CONCURRENCY, async (batch) => {
-        const res = await requestTranslate(batch)
-        if (!res.ok) throw new Error(res.error)
-        batch.forEach((t, i) => map.set(t, res.translations[i] ?? t))
-        flush(blocks, map, rendered)
-      })
-      state = { status: 'done', total: blocks.length, done: rendered.size }
-    } catch (e) {
-      const error = e instanceof Error ? e.message : String(e)
+    const requested = new Set<string>() // texts already sent, to avoid duplicates
+    let failed = false
+
+    const fail = (error: string) => {
+      failed = true
+      watcher.disconnect()
+      queue.clear()
       state = { status: 'error', total: blocks.length, done: rendered.size, error }
-    } finally {
-      running = false
     }
+
+    const onFlush = async (batch: TranslatableBlock[]) => {
+      if (failed) return
+      const texts = uniqueTexts(batch).filter((t) => !requested.has(t) && !map.has(t))
+      texts.forEach((t) => requested.add(t))
+      if (texts.length > 0) {
+        const res = await requestTranslate(texts)
+        if (!res.ok) return fail(res.error)
+        texts.forEach((t, i) => map.set(t, res.translations[i] ?? t))
+      }
+      state = { ...state, status: 'translating', done: renderReady(blocks, map, rendered) }
+    }
+
+    const queue = createBatchQueue<TranslatableBlock>({
+      size: BATCH_SIZE,
+      concurrency: CONCURRENCY,
+      delay: FLUSH_DELAY,
+      onFlush,
+      onDrain: () => {
+        if (!failed) state = { status: 'done', total: blocks.length, done: rendered.size }
+      },
+    })
+
+    const watcher = watchVisibility(blocks, (b) => queue.push(b))
+    return { stop: () => { watcher.disconnect(); queue.clear() } }
+  }
+
+  const translate = () => {
+    if (session) return state
+    const blocks = extractBlocks()
+    if (blocks.length === 0) {
+      state = { status: 'done', total: 0, done: 0 }
+      return state
+    }
+    state = { status: 'translating', total: blocks.length, done: 0 }
+    session = start(blocks)
     return state
   }
 
   const revert = () => {
+    session?.stop()
+    session = null
     revertAll()
     state = idle()
     return state
