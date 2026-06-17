@@ -14,8 +14,16 @@ const statusText = (s: TranslateState) => {
   return 'Idle'
 }
 
+const looksLikePdf = (url: string) => /\.pdf(\?|#|$)/i.test(url) || /\/pdf\//i.test(url)
+
+const openPdfReader = (url?: string) => {
+  const base = browser.runtime.getURL('/pdf.html')
+  void browser.tabs.create({ url: url ? `${base}?url=${encodeURIComponent(url)}` : base })
+}
+
 export const App = () => {
   const [tabId, setTabId] = useState<number>()
+  const [tabUrl, setTabUrl] = useState('')
   const [state, setState] = useState<TranslateState>(initial)
   const [reachable, setReachable] = useState(true)
   const timer = useRef<ReturnType<typeof setInterval>>(undefined)
@@ -30,6 +38,7 @@ export const App = () => {
     void browser.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
       const id = tabs[0]?.id
       setTabId(id)
+      setTabUrl(tabs[0]?.url ?? '')
       if (id !== undefined) void refresh(id)
     })
     return () => clearInterval(timer.current)
@@ -65,12 +74,22 @@ export const App = () => {
           </div>
           <div style={{ marginTop: 12, fontSize: 13, color: '#555' }}>{statusText(state)}</div>
         </>
+      ) : looksLikePdf(tabUrl) ? (
+        <button onClick={() => openPdfReader(tabUrl)} style={{ width: '100%', padding: 8, cursor: 'pointer' }}>
+          Translate this PDF
+        </button>
       ) : (
         <div style={{ fontSize: 13, color: '#a55' }}>This page can't be translated (e.g. chrome:// or the extension store).</div>
       )}
       <button
+        onClick={() => openPdfReader()}
+        style={{ marginTop: 16, display: 'block', background: 'none', border: 'none', color: '#36c', cursor: 'pointer', padding: 0, fontSize: 13 }}
+      >
+        Open PDF translator →
+      </button>
+      <button
         onClick={() => void browser.runtime.openOptionsPage()}
-        style={{ marginTop: 16, background: 'none', border: 'none', color: '#36c', cursor: 'pointer', padding: 0, fontSize: 13 }}
+        style={{ marginTop: 10, display: 'block', background: 'none', border: 'none', color: '#36c', cursor: 'pointer', padding: 0, fontSize: 13 }}
       >
         Open settings →
       </button>

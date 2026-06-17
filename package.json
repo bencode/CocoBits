@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "mkdir -p .wxt/chrome-profile",
     "dev": "wxt",
     "build": "wxt build",
     "zip": "wxt zip",
@@ -12,6 +13,7 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "pdfjs-dist": "^6.0.227",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

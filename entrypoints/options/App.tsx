@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { defaultConfig, getConfig, setConfig } from '@/lib/config'
 import type { AppConfig } from '@/lib/config'
 import { Field } from './Field'
+import { ShortcutField } from './ShortcutField'
 
 export const App = () => {
   const [cfg, setCfg] = useState<AppConfig>(defaultConfig)
@@ -45,6 +46,27 @@ export const App = () => {
       />
       <Field label="Model" value={cfg.model} placeholder="gpt-4o-mini" onChange={(v) => update({ model: v })} />
       <Field label="Target language" value={cfg.targetLang} placeholder="中文" onChange={(v) => update({ targetLang: v })} />
+      <Field
+        label="Max parallel requests"
+        type="number"
+        value={String(cfg.concurrency ?? defaultConfig.concurrency)}
+        placeholder="5"
+        hint="Concurrent translation requests as you scroll (1–10)"
+        onChange={(v) => update({ concurrency: Math.min(10, Math.max(1, parseInt(v, 10) || defaultConfig.concurrency)) })}
+      />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+        <input
+          type="checkbox"
+          checked={cfg.hoverEnabled ?? defaultConfig.hoverEnabled}
+          onChange={(e) => update({ hoverEnabled: e.target.checked })}
+        />
+        <span style={{ fontWeight: 600 }}>Hover translate</span>
+        <span style={{ color: '#888', fontSize: 12 }}>hover a paragraph and tap the shortcut to translate it</span>
+      </label>
+      <ShortcutField
+        value={cfg.hoverShortcut ?? defaultConfig.hoverShortcut}
+        onChange={(hoverShortcut) => update({ hoverShortcut })}
+      />
       <button onClick={save} style={{ padding: '8px 20px', fontSize: 14, cursor: 'pointer' }}>
         Save
       </button>

@@ -24,16 +24,31 @@ const isTranslatable = (el: HTMLElement) =>
   el.closest(SKIP_ANCESTOR) === null &&
   isLeafBlock(el)
 
+let counter = 0
+
+// Build a TranslatableBlock from an element, or null if it isn't translatable.
+const toBlock = (el: HTMLElement): TranslatableBlock | null => {
+  if (!isTranslatable(el)) return null
+  const text = normalize(el.innerText)
+  if (text.length === 0 || !hasLetters(text)) return null
+  return { id: `cb-${counter++}`, text, el }
+}
+
 // Walk the whole page and produce translatable blocks (in document order),
 // before dedupe.
 export const extractBlocks = (root: ParentNode = document.body): TranslatableBlock[] => {
   const blocks: TranslatableBlock[] = []
-  let counter = 0
   for (const el of root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)) {
-    if (!isTranslatable(el)) continue
-    const text = normalize(el.innerText)
-    if (text.length === 0 || !hasLetters(text)) continue
-    blocks.push({ id: `cb-${counter++}`, text, el })
+    const block = toBlock(el)
+    if (block) blocks.push(block)
   }
   return blocks
 }
+
+// Nearest block-level ancestor (translated or not) — used to locate the block
+// under the pointer regardless of its current state.
+export const closestBlockElement = (start: Element): HTMLElement | null =>
+  start.closest<HTMLElement>(BLOCK_SELECTOR)
+
+// Build a translatable block from an already-resolved block element.
+export const blockFrom = (el: HTMLElement): TranslatableBlock | null => toBlock(el)

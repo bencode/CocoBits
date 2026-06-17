@@ -1,25 +1,33 @@
 import type { TranslatableBlock } from '../types'
 
-export type VisibilityWatcher = { disconnect: () => void }
+export type VisibilityWatcher = {
+  disconnect: () => void
+  release: (block: TranslatableBlock) => void // stop tracking a block once handled
+}
 
-// Translate on demand: fire onVisible the first time a block enters (or nears)
-// the viewport, then stop observing it. rootMargin pre-translates ~one screen
-// below the fold so results are ready as the user scrolls.
+type Handlers = {
+  onEnter: (block: TranslatableBlock) => void
+  onLeave: (block: TranslatableBlock) => void
+}
+
+// Track each block's viewport membership both ways: onEnter fires as a block
+// enters (or nears) the viewport, onLeave as it exits. rootMargin keeps ~one
+// screen of slack so results are ready just before the user reaches them, and
+// a block must travel that far back out before it counts as "left". Callers
+// release() a block once it no longer needs tracking (e.g. after rendering).
 export const watchVisibility = (
   blocks: TranslatableBlock[],
-  onVisible: (block: TranslatableBlock) => void,
+  { onEnter, onLeave }: Handlers,
   rootMargin = '300px 0px',
 ): VisibilityWatcher => {
   const byEl = new Map<Element, TranslatableBlock>()
   const observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue
         const block = byEl.get(entry.target)
         if (!block) continue
-        observer.unobserve(entry.target)
-        byEl.delete(entry.target)
-        onVisible(block)
+        if (entry.isIntersecting) onEnter(block)
+        else onLeave(block)
       }
     },
     { rootMargin },
@@ -28,5 +36,11 @@ export const watchVisibility = (
     byEl.set(block.el, block)
     observer.observe(block.el)
   }
-  return { disconnect: () => observer.disconnect() }
+  return {
+    disconnect: () => observer.disconnect(),
+    release: (block) => {
+      observer.unobserve(block.el)
+      byEl.delete(block.el)
+    },
+  }
 }
