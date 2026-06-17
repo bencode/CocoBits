@@ -2,7 +2,7 @@ import { uniqueTexts } from './batch'
 import { createBatchQueue } from './batch-queue'
 import { getConfig, resolveConcurrency } from './config'
 import { extractBlocks } from './dom/extract'
-import { clearLoading, removeLoading, renderLoading, renderTranslation, revertAll } from './dom/render'
+import { removeLoading, renderLoading, renderTranslation, revertAll } from './dom/render'
 import { watchVisibility } from './dom/visible'
 import { requestTranslate } from './messaging'
 import type { TranslatableBlock, TranslateState } from './types'
@@ -45,15 +45,7 @@ export const createEngine = () => {
     const rendered = new Set<string>()
     const requested = new Set<string>() // texts already sent, to avoid duplicates
     const wanted = new Set<TranslatableBlock>() // blocks still in/near the viewport
-    let failed = false
-
-    const fail = (error: string) => {
-      failed = true
-      watcher.disconnect()
-      queue.clear()
-      clearLoading()
-      state = { status: 'error', total: blocks.length, done: rendered.size, error }
-    }
+    let lastError = '' // most recent batch failure, surfaced only if nothing renders
 
     // Once a block is rendered we no longer need to observe it or want it.
     const afterRender = (b: TranslatableBlock) => {
@@ -62,14 +54,18 @@ export const createEngine = () => {
     }
 
     const onFlush = async (batch: TranslatableBlock[]) => {
-      if (failed) return
       // Cancel-before-send: only translate blocks still near the viewport.
       const live = batch.filter((b) => wanted.has(b))
       const texts = uniqueTexts(live).filter((t) => !requested.has(t) && !map.has(t))
       texts.forEach((t) => requested.add(t))
       if (texts.length > 0) {
         const res = await requestTranslate(texts)
-        if (!res.ok) return fail(res.error)
+        if (!res.ok) {
+          // Per-batch tolerance: drop just this batch, keep translating the rest.
+          lastError = res.error
+          live.forEach((b) => { if (!rendered.has(b.id)) removeLoading(b) })
+          return
+        }
         texts.forEach((t, i) => map.set(t, res.translations[i] ?? t))
       }
       state = { ...state, status: 'translating', done: renderReady(blocks, map, rendered, afterRender) }
@@ -81,7 +77,9 @@ export const createEngine = () => {
       delay: FLUSH_DELAY,
       onFlush,
       onDrain: () => {
-        if (!failed) state = { status: 'done', total: blocks.length, done: rendered.size }
+        state = rendered.size === 0 && lastError
+          ? { status: 'error', total: blocks.length, done: 0, error: lastError }
+          : { status: 'done', total: blocks.length, done: rendered.size }
       },
     })
 

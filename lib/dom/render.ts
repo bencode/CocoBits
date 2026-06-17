@@ -68,11 +68,6 @@ export const renderTranslation = (block: TranslatableBlock, translation: string)
   block.el.setAttribute(TRANSLATED_ATTR, '1')
 }
 
-// Remove every loading placeholder still on the page (e.g. after a failure).
-export const clearLoading = () => {
-  for (const node of document.querySelectorAll(`.${LOADING_CLASS}`)) node.remove()
-}
-
 // Revert a single block: drop its translation/loading nodes and marker, so it
 // becomes translatable again (used by the hover toggle).
 export const revertBlock = (el: HTMLElement) => {
